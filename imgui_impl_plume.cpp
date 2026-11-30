@@ -371,15 +371,14 @@ bool ImGui_ImplPlume_CreateFontsTexture() {
     return true;
 }
 
-static RenderDescriptorSet* prevDescSet{ nullptr };
 void ImGui_ImplPlume_RenderDrawData(ImDrawData* drawData, RenderCommandList* cmdList) {
     int fbWidth = (int)(drawData->DisplaySize.x * drawData->FramebufferScale.x);
     int fbHeight = (int)(drawData->DisplaySize.y * drawData->FramebufferScale.y);
     if (fbWidth <= 0 || fbHeight <= 0)
         return;
 
-    auto& currentFrameBuffer = frameRenderBuffers[currentFrame];
     currentFrame = (currentFrame + 1) % initInfo.imageCount;
+    auto& currentFrameBuffer = frameRenderBuffers[currentFrame];
 
     if (drawData->TotalVtxCount > 0 && drawData->TotalIdxCount > 0) {
         if (currentFrameBuffer.previousVtxCount != drawData->TotalVtxCount) 
@@ -460,9 +459,7 @@ void ImGui_ImplPlume_RenderDrawData(ImDrawData* drawData, RenderCommandList* cmd
             cmdList->setScissors(scissor);
 
             RenderDescriptorSet* descSet{ (RenderDescriptorSet*)pcmd->GetTexID() };
-            if (descSet != prevDescSet)
-                cmdList->setGraphicsDescriptorSet(descSet, 0);
-            prevDescSet = descSet;
+            cmdList->setGraphicsDescriptorSet(descSet, 0);
 
             cmdList->drawIndexedInstanced(pcmd->ElemCount, 1, pcmd->IdxOffset + idxOffset, pcmd->VtxOffset + vtxOffset, 0);
         }
