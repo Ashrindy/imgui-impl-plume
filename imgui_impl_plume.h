@@ -5,6 +5,7 @@
 struct ImGui_ImplPlume_InitInfo {
 	plume::RenderInterface* rInterface;
 	plume::RenderDevice* device;
+	unsigned int imageCount;
 };
 
 bool ImGui_ImplPlume_Init(ImGui_ImplPlume_InitInfo& info);

@@ -192,10 +192,19 @@ static std::unique_ptr<RenderPipeline> pipeline;
 static std::unique_ptr<RenderPipelineLayout> pipelineLayout;
 static std::unique_ptr<RenderCommandQueue> cmdQueue;
 static std::unique_ptr<RenderCommandList> texCmdList;
-static std::unique_ptr<RenderBuffer> vertexBuffer;
-static RenderVertexBufferView vbufferView;
-static std::unique_ptr<RenderBuffer> indexBuffer;
-static RenderIndexBufferView ibufferView;
+
+struct FrameRenderBuffers {
+    std::unique_ptr<RenderBuffer> vertexBuffer;
+    RenderVertexBufferView vbufferView;
+    std::unique_ptr<RenderBuffer> indexBuffer;
+    RenderIndexBufferView ibufferView;
+    int previousVtxCount{ 0 };
+    int previousIdxCount{ 0 };
+};
+
+static unsigned int currentFrame{ 0 };
+static std::vector<FrameRenderBuffers> frameRenderBuffers;
+
 static RenderInputSlot inputSlot;
 
 bool ImGui_ImplPlume_Init(ImGui_ImplPlume_InitInfo& info) {
@@ -293,6 +302,9 @@ bool ImGui_ImplPlume_Init(ImGui_ImplPlume_InitInfo& info) {
 
     pipeline = initInfo.device->createGraphicsPipeline(pipelineDesc);
 
+    for (unsigned int i = 0; i < info.imageCount; i++)
+        frameRenderBuffers.emplace_back();
+
     return true;
 }
 
@@ -359,36 +371,49 @@ bool ImGui_ImplPlume_CreateFontsTexture() {
     return true;
 }
 
+static RenderDescriptorSet* prevDescSet{ nullptr };
 void ImGui_ImplPlume_RenderDrawData(ImDrawData* drawData, RenderCommandList* cmdList) {
     int fbWidth = (int)(drawData->DisplaySize.x * drawData->FramebufferScale.x);
     int fbHeight = (int)(drawData->DisplaySize.y * drawData->FramebufferScale.y);
     if (fbWidth <= 0 || fbHeight <= 0)
         return;
 
-    if (drawData->TotalVtxCount > 0) {
-        vertexBuffer = initInfo.device->createBuffer(RenderBufferDesc::VertexBuffer(drawData->TotalVtxCount * sizeof(ImDrawVert), RenderHeapType::UPLOAD));
-        indexBuffer = initInfo.device->createBuffer(RenderBufferDesc::IndexBuffer(drawData->TotalIdxCount * sizeof(ImDrawIdx), RenderHeapType::UPLOAD));
-        ImDrawVert* vtxDst{ (ImDrawVert*)vertexBuffer->map() };
-        ImDrawIdx* idxDst{ (ImDrawIdx*)indexBuffer->map() };
+    auto& currentFrameBuffer = frameRenderBuffers[currentFrame];
+    currentFrame = (currentFrame + 1) % initInfo.imageCount;
+
+    if (drawData->TotalVtxCount > 0 && drawData->TotalIdxCount > 0) {
+        if (currentFrameBuffer.previousVtxCount != drawData->TotalVtxCount) 
+            currentFrameBuffer.vertexBuffer = initInfo.device->createBuffer(RenderBufferDesc::VertexBuffer(drawData->TotalVtxCount * sizeof(ImDrawVert), RenderHeapType::UPLOAD));
+
+        if (currentFrameBuffer.previousIdxCount != drawData->TotalIdxCount)
+            currentFrameBuffer.indexBuffer = initInfo.device->createBuffer(RenderBufferDesc::IndexBuffer(drawData->TotalIdxCount * sizeof(ImDrawIdx), RenderHeapType::UPLOAD));
+
+        ImDrawVert* vtxDst{ (ImDrawVert*)currentFrameBuffer.vertexBuffer->map() };
+        ImDrawIdx* idxDst{ (ImDrawIdx*)currentFrameBuffer.indexBuffer->map() };
         for (const auto* drawList : drawData->CmdLists) {
             memcpy(vtxDst, drawList->VtxBuffer.Data, drawList->VtxBuffer.Size * sizeof(ImDrawVert));
             memcpy(idxDst, drawList->IdxBuffer.Data, drawList->IdxBuffer.Size * sizeof(ImDrawIdx));
             vtxDst += drawList->VtxBuffer.Size;
             idxDst += drawList->IdxBuffer.Size;
         }
-        vertexBuffer->unmap();
-        indexBuffer->unmap();
+        currentFrameBuffer.vertexBuffer->unmap();
+        currentFrameBuffer.indexBuffer->unmap();
 
-        vbufferView = { vertexBuffer.get(), (unsigned int)(drawData->TotalVtxCount * sizeof(ImDrawVert)) };
-        ibufferView = { indexBuffer.get(), (unsigned int)(drawData->TotalIdxCount * sizeof(ImDrawIdx)), RenderFormat::R16_UINT };
+        if (currentFrameBuffer.previousVtxCount != drawData->TotalVtxCount)
+            currentFrameBuffer.vbufferView = { currentFrameBuffer.vertexBuffer.get(), (unsigned int)(drawData->TotalVtxCount * sizeof(ImDrawVert)) };
+
+        if (currentFrameBuffer.previousIdxCount != drawData->TotalIdxCount)
+            currentFrameBuffer.ibufferView = { currentFrameBuffer.indexBuffer.get(), (unsigned int)(drawData->TotalIdxCount * sizeof(ImDrawIdx)), RenderFormat::R16_UINT };
     }
+    currentFrameBuffer.previousVtxCount = drawData->TotalVtxCount;
+    currentFrameBuffer.previousIdxCount = drawData->TotalIdxCount;
 
     cmdList->setGraphicsPipelineLayout(pipelineLayout.get());
     cmdList->setPipeline(pipeline.get());
 
-    if (drawData->TotalVtxCount > 0) {
-        cmdList->setVertexBuffers(0, &vbufferView, 1, &inputSlot);
-        cmdList->setIndexBuffer(&ibufferView);
+    if (drawData->TotalVtxCount > 0 && drawData->TotalIdxCount > 0) {
+        cmdList->setVertexBuffers(0, &currentFrameBuffer.vbufferView, 1, &inputSlot);
+        cmdList->setIndexBuffer(&currentFrameBuffer.ibufferView);
     }
 
     RenderViewport viewport{};
@@ -434,8 +459,10 @@ void ImGui_ImplPlume_RenderDrawData(ImDrawData* drawData, RenderCommandList* cmd
             scissor.bottom = (int32_t)(clipMax.y);
             cmdList->setScissors(scissor);
 
-            RenderDescriptorSet* desc_set{ (RenderDescriptorSet*)pcmd->GetTexID() };
-            cmdList->setGraphicsDescriptorSet(desc_set, 0);
+            RenderDescriptorSet* descSet{ (RenderDescriptorSet*)pcmd->GetTexID() };
+            if (descSet != prevDescSet)
+                cmdList->setGraphicsDescriptorSet(descSet, 0);
+            prevDescSet = descSet;
 
             cmdList->drawIndexedInstanced(pcmd->ElemCount, 1, pcmd->IdxOffset + idxOffset, pcmd->VtxOffset + vtxOffset, 0);
         }
@@ -457,6 +484,8 @@ void ImGui_ImplPlume_Shutdown() {
     pipelineLayout.reset();
     texCmdList.reset();
     cmdQueue.reset();
-    vertexBuffer.reset();
-    indexBuffer.reset();
+    for (auto& frameBuffer : frameRenderBuffers) {
+        frameBuffer.vertexBuffer.reset();
+        frameBuffer.indexBuffer.reset();
+    }
 }
