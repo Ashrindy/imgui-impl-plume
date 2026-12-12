@@ -299,6 +299,7 @@ bool ImGui_ImplPlume_Init(ImGui_ImplPlume_InitInfo& info) {
     pipelineDesc.primitiveTopology = RenderPrimitiveTopology::TRIANGLE_LIST;
     pipelineDesc.depthClipEnabled = true;
     pipelineDesc.frontFace = RenderFrontFace::COUNTER_CLOCKWISE;
+    pipelineDesc.depthTargetFormat = RenderFormat::D32_FLOAT; // Make this configurable in the init info..?
 
     pipeline = initInfo.device->createGraphicsPipeline(pipelineDesc);
 
@@ -359,7 +360,7 @@ bool ImGui_ImplPlume_CreateFontsTexture() {
         RenderTextureCopyLocation::Subresource(fontTexture.get()),
         RenderTextureCopyLocation::PlacedFootprint(uploadBuffer.get(), RenderFormat::R8G8B8A8_UNORM, width, height, 1, rowPitch / 4)
     );
-    texCmdList->barriers(RenderBarrierStage::COPY, RenderTextureBarrier{ fontTexture.get(), RenderTextureLayout::SHADER_READ });
+    texCmdList->barriers(RenderBarrierStage::GRAPHICS, RenderTextureBarrier{ fontTexture.get(), RenderTextureLayout::SHADER_READ });
     texCmdList->end();
     cmdQueue->executeCommandLists(texCmdList.get());
 
