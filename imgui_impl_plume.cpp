@@ -442,27 +442,32 @@ void ImGui_ImplPlume_RenderDrawData(ImDrawData* drawData, RenderCommandList* cmd
         for (unsigned int cmdI = 0; cmdI < drawList->CmdBuffer.Size; cmdI++)
         {
             const ImDrawCmd* pcmd = &drawList->CmdBuffer[cmdI];
-            ImVec2 clipMin{ (pcmd->ClipRect.x - clipOff.x) * clipScale.x, (pcmd->ClipRect.y - clipOff.y) * clipScale.y };
-            ImVec2 clipMax{ (pcmd->ClipRect.z - clipOff.x) * clipScale.x, (pcmd->ClipRect.w - clipOff.y) * clipScale.y };
+            if (pcmd->UserCallback != nullptr) {
+                pcmd->UserCallback(drawList, pcmd);
+            }
+            else {
+                ImVec2 clipMin{ (pcmd->ClipRect.x - clipOff.x) * clipScale.x, (pcmd->ClipRect.y - clipOff.y) * clipScale.y };
+                ImVec2 clipMax{ (pcmd->ClipRect.z - clipOff.x) * clipScale.x, (pcmd->ClipRect.w - clipOff.y) * clipScale.y };
 
-            if (clipMin.x < 0.0f) clipMin.x = 0.0f;
-            if (clipMin.y < 0.0f) clipMin.y = 0.0f;
-            if (clipMax.x > fbWidth) clipMax.x = (float)fbWidth;
-            if (clipMax.y > fbHeight) clipMax.y = (float)fbHeight;
-            if (clipMax.x <= clipMin.x || clipMax.y <= clipMin.y)
-                continue;
+                if (clipMin.x < 0.0f) clipMin.x = 0.0f;
+                if (clipMin.y < 0.0f) clipMin.y = 0.0f;
+                if (clipMax.x > fbWidth) clipMax.x = (float)fbWidth;
+                if (clipMax.y > fbHeight) clipMax.y = (float)fbHeight;
+                if (clipMax.x <= clipMin.x || clipMax.y <= clipMin.y)
+                    continue;
 
-            RenderRect scissor{};
-            scissor.left = (int32_t)(clipMin.x);
-            scissor.top = (int32_t)(clipMin.y);
-            scissor.right = (int32_t)(clipMax.x);
-            scissor.bottom = (int32_t)(clipMax.y);
-            cmdList->setScissors(scissor);
+                RenderRect scissor{};
+                scissor.left = (int32_t)(clipMin.x);
+                scissor.top = (int32_t)(clipMin.y);
+                scissor.right = (int32_t)(clipMax.x);
+                scissor.bottom = (int32_t)(clipMax.y);
+                cmdList->setScissors(scissor);
 
-            RenderDescriptorSet* descSet{ (RenderDescriptorSet*)pcmd->GetTexID() };
-            cmdList->setGraphicsDescriptorSet(descSet, 0);
+                RenderDescriptorSet* descSet{ (RenderDescriptorSet*)pcmd->GetTexID() };
+                cmdList->setGraphicsDescriptorSet(descSet, 0);
 
-            cmdList->drawIndexedInstanced(pcmd->ElemCount, 1, pcmd->IdxOffset + idxOffset, pcmd->VtxOffset + vtxOffset, 0);
+                cmdList->drawIndexedInstanced(pcmd->ElemCount, 1, pcmd->IdxOffset + idxOffset, pcmd->VtxOffset + vtxOffset, 0);
+            }
         }
         idxOffset += drawList->IdxBuffer.Size;
         vtxOffset += drawList->VtxBuffer.Size;
